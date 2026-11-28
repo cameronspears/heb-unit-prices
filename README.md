@@ -1,0 +1,67 @@
+# HEB Consistent Unit Prices
+
+A Chrome extension that rewrites HEB.com unit prices so they all use the same unit:
+weights per lb, liquids per fl oz (you can change both from the toolbar button), and sorts search results best deal first.
+
+## Install
+
+1. Open `chrome://extensions`.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and pick this `heb-unit-prices` folder.
+4. Reload any open heb.com tab.
+
+## Reading the numbers
+
+- `($2.72 / lb)`: worked out exactly from the package price and size.
+- `(~$7.36 / lb)`: converted from HEB's rounded figure, so it can be off by a few cents.
+- `(≈$0.83 / lb)`: estimated from a typical weight, for produce sold one at a time.
+- Hover a price to see what HEB originally showed and how the number was worked out.
+- Multipacks HEB prices per item get converted too: "40 pk Bottles, 16.9 oz" at
+  "$0.14 / pack" becomes `($0.0085 / fl oz)`.
+- `($0.29 / item) · no weight listed`: HEB gives only a count for this
+  product (common for dog treats), so it can't be priced by weight.
+- Deals like "2 for $1.00" count as $0.50 each, so they aren't priced double.
+- Toilet paper and paper towels show both: `(≈$0.023 / sq ft · $0.75 / roll)`.
+- HEB's own unit price is sometimes plainly wrong ("$2.16 / oz" on a $12.99 pound
+  of beef). When it's well above what the package price and size work out to,
+  the extension goes by the package instead. Hover to see what HEB showed.
+
+## Best deal first
+
+Search results are sorted cheapest first automatically. There's nothing to pick:
+
+- **The thing you searched for comes first.** A product ranks at the top only if its
+  name matches your search *and* it's in the category HEB itself ranks first. So
+  fresh tomatoes come before canned ones, pickles don't win a cucumber search, and
+  wing-flavored soup doesn't win a chicken wings search. The rest follow in blocks
+  (other matching categories, then close calls, then everything else), each block
+  cheapest first.
+- **It picks the fair way to compare:**
+  - per lb for food sold by weight;
+  - per fl oz for drinks, which never compete with dry goods (iced coffee isn't
+    ground coffee);
+  - per sq ft for toilet paper, paper towels and foil;
+  - per load for laundry detergent (pods and bottles alike);
+  - per item when most matches only give a count (eggs, diapers, trash bags).
+    Bags and containers come in size blocks (all 13 gal bags, then 4 gal…), each
+    with its own "Best 13 gal deal" tag, so a small wastebasket bag doesn't beat
+    kitchen bags.
+- **Products HEB gives no unit price still count.** The price is worked out from the
+  size in the name ("Grillo's Pickles, 16 oz"). Produce sold one at a time with no
+  weight ("Fresh Cucumber, Each") uses a typical weight, shown with `≈`. Bunches (green onions, cilantro) work the same way.
+- **HEB's rounded sq ft prices get sharpened.** HEB rounds them to the cent, so a
+  dozen toilet papers all show "$0.02 / sq ft". The extension estimates the real
+  figure from the roll size (Double, Mega, Mega XXL…) and shows it as `≈$0.023`.
+- Products at the top that can't be compared like the rest say why ("no weight
+  listed", "sold by volume") and sit at the end of their block.
+- The cheapest match gets a green "Best deal" tag. The red button next to the result
+  count turns sorting off (HEB's own order) or back on, and that choice is remembered.
+
+It covers every page of results. HEB shows 60 per page, so the extension loads the
+other pages (up to 20, about 1,200 products) and adds them to the list. Products from
+other pages show **View item** instead of **Add to cart**, since they aren't connected
+to HEB's cart; open the item to add it.
+
+## Checking the math
+
+`node test.js` runs real HEB titles that once came out wrong through the price math.

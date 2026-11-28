@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "HEB Consistent Unit Prices",
+  "version": "1.2.5",
+  "description": "Sorts HEB.com search results best deal first and shows every unit price the same way (per lb, per fl oz, or per item).",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://www.heb.com/*", "https://heb.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "Unit price settings",
+    "default_popup": "popup.html"
+  }
+}
