@@ -5,10 +5,13 @@ weights per lb, liquids per fl oz (you can change both from the toolbar button),
 
 ## Install
 
-1. Open `chrome://extensions`.
-2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and pick this `heb-unit-prices` folder.
-4. Reload any open heb.com tab.
+It isn't in the Chrome Web Store, so you add it by hand. It takes a minute.
+
+1. [Download the code](https://github.com/cameronspears/heb-unit-prices/archive/refs/heads/main.zip) and unzip it.
+2. Open `chrome://extensions`.
+3. Turn on **Developer mode** (top right).
+4. Click **Load unpacked** and pick the unzipped `heb-unit-prices-main` folder.
+5. Reload any open heb.com tab.
 
 ## Reading the numbers
 
@@ -65,3 +68,7 @@ to HEB's cart; open the item to add it.
 ## Checking the math
 
 `node test.js` runs real HEB titles that once came out wrong through the price math.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
