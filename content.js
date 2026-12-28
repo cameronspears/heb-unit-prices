@@ -447,9 +447,17 @@
   // Within tier 0 it compares the way most products there can be compared:
   // by weight or volume (not both: ground coffee isn't iced coffee), by sq ft
   // (paper goods), or by item (eggs, detergent loads).
+  const names = new WeakMap();
   function order(items, queryText) {
     const query = words(queryText);
-    for (const it of items) it.name = nameMatches(query, it.title);
+    for (const it of items) {
+      const previous = names.get(it.card);
+      if (previous?.query === queryText && previous.title === it.title) it.name = previous.match;
+      else {
+        it.name = nameMatches(query, it.title);
+        if (it.card) names.set(it.card, { query: queryText, title: it.title, match: it.name });
+      }
+    }
     const named = items.filter((it) => it.name);
     // Nothing matches by name (a typo, a brand)? Go by HEB's top results.
     const pool = named.length ? named : items.slice(0, 10);
@@ -515,23 +523,43 @@
     if (mode === "oz") unit = target(kind).label;
     else if (mode === "sqft") unit = "sq ft";
     else {
-      const nouns = t0.map((it) => it.noun).filter(Boolean);
-      unit = nouns.sort((a, b) => nouns.filter((n) => n === b).length - nouns.filter((n) => n === a).length)[0] || "item";
+      const counts = new Map();
+      for (const { noun } of t0) if (noun) counts.set(noun, (counts.get(noun) || 0) + 1);
+      let most = 0;
+      for (const [noun, n] of counts) if (n > most) { most = n; unit = noun; }
     }
     return { sorted, mode, best, unit };
+  }
+
+  // Keep only the last grid. React can reuse a card or replace its price label.
+  let lastRank;
+  function ranking(items, query) {
+    if (lastRank && lastRank.query === query && lastRank.weight === settings.weight &&
+        lastRank.volume === settings.volume && items.length === lastRank.items.length &&
+        items.every((it, i) => {
+          const old = lastRank.items[i];
+          return it.card === old.card && it.out === old.out && it.title === old.title &&
+            it.cat === old.cat && it.noun === old.noun && it.kind === old.kind && it.cap === old.cap &&
+            Object.is(it.item, old.item) && Object.is(it.oz, old.oz) && Object.is(it.sqft, old.sqft) &&
+            it.rough?.join("|") === old.rough?.join("|");
+        })) return lastRank.result;
+    const result = order(items, query);
+    lastRank = { items, query, weight: settings.weight, volume: settings.volume, result };
+    return result;
   }
 
   // Applies the order. CSS `order` moves cards visually without touching the
   // DOM order React keeps track of.
   function rank() {
     const grid = document.querySelector(GRID_SEL);
-    if (!grid) return;
+    if (!grid) { lastRank = null; return; }
     const items = collect(grid);
-    const { sorted, mode, best, unit } = order(items, new URL(location.href).searchParams.get("q") || "");
+    const { sorted, mode, best, unit } = ranking(items, new URL(location.href).searchParams.get("q") || "");
     const on = !settings.hebOrder;
+    const complete = on && (!imports || (imports.loaded === imports.total && !imports.capped));
     sorted.forEach((it, pos) => { it.card.style.order = on ? String(pos) : ""; });
 
-    for (const it of items) {
+    for (const it of sorted) {
       if (!it.out) continue;
       const measured = mode === "sqft" ? it.sqft >= 0 : it.oz >= 0 || it.sqft >= 0;
       const showItem = mode === "item" ? it.item >= 0 : !measured && it.item >= 0;
@@ -539,8 +567,9 @@
       if (it.fine !== undefined && !showItem) text = text.replace(/^\([^/]+/, `(≈${money(it.fine)} `);
       if (text && it.out.textContent !== text) it.out.textContent = text;
       it.out.title = (showItem ? it.out.dataset.itemTitle : it.out.dataset.measureTitle) || "";
-      it.out.classList.toggle(BEST_CLASS, best.has(it));
-      if (best.has(it)) it.out.dataset.best = best.get(it);
+      it.out.classList.toggle(BEST_CLASS, complete && best.has(it));
+      if (complete && best.has(it)) it.out.dataset.best = best.get(it);
+      else delete it.out.dataset.best;
       it.out.classList.toggle(FLAG_CLASS, !!it.why);
       if (it.why) it.out.dataset.why = it.why;
     }
@@ -554,7 +583,6 @@
 
   function searchKey(url) {
     const u = new URL(url);
-    u.searchParams.delete("page");
     u.searchParams.delete("sct");
     return `${u.pathname}?${u.searchParams}`;
   }
@@ -566,7 +594,9 @@
   }
 
   async function fetchPage(url) {
-    const html = await (await fetch(url, { credentials: "include" })).text();
+    const response = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error("Page unavailable");
+    const html = await response.text();
     const doc = new DOMParser().parseFromString(html, "text/html");
     readInfo(doc);
     return doc;
@@ -600,7 +630,7 @@
       if (pages < 2) return;
       imports = {
         key, base: new URL(location.href), total: Math.min(pages, MAX_PAGES), loaded: 1,
-        capped: pages > MAX_PAGES, cards: [],
+        capped: pages > MAX_PAGES, cards: [], missing: [],
         seen: new Set([...grid.children].map(productHref).filter(Boolean)),
       };
       loadPages(imports);
@@ -612,26 +642,30 @@
   async function loadPages(job) {
     const current = parseInt(job.base.searchParams.get("page") || "1", 10);
     const queue = [];
-    for (let p = 1; p <= job.total; p++) if (p !== current) queue.push(p);
+    for (let p = 1; queue.length < job.total - 1; p++) if (p !== current) queue.push({ page: p });
 
     const worker = async () => {
       while (queue.length && imports === job) {
-        const page = queue.shift();
+        const { page, retry } = queue.shift();
         try {
           const url = new URL(job.base);
           url.searchParams.set("page", page);
           const doc = await fetchPage(url);
           if (imports !== job) return;
-          for (const card of doc.querySelectorAll(`${GRID_SEL} > ${PRODUCT_SEL}`)) {
+          const cards = doc.querySelectorAll(`${GRID_SEL} > ${PRODUCT_SEL}`);
+          if (!cards.length) throw new Error("No products");
+          for (const card of cards) {
             const href = productHref(card);
             if (href && job.seen.has(href)) continue;
             if (href) job.seen.add(href);
             job.cards.push(adoptCard(card));
           }
+          job.loaded++;
         } catch {
-          // A page that fails to load is skipped; the rest still sort.
+          if (imports !== job) return;
+          if (!retry) { queue.push({ page, retry: true }); continue; }
+          job.missing.push(page);
         }
-        job.loaded++;
         queueRender();
       }
     };
@@ -670,15 +704,18 @@
       header.querySelector(COUNT_SEL).after(btn);
     }
     const on = !settings.hebOrder;
-    const loading = imports && imports.loaded < imports.total;
+    const loading = imports && imports.loaded + imports.missing.length < imports.total;
+    const missing = imports?.missing.join(", ");
     const text = !on ? "Sort by best deal"
       : loading ? `Loading pages ${imports.loaded} of ${imports.total}…`
+      : missing ? `Missing ${imports.missing.length === 1 ? "page" : "pages"} ${missing} · Reload to retry`
+      : imports?.capped ? `Comparing ${MAX_PAGES} pages only · by $ / ${unit}`
       : `✓ Best deal first · ${imports ? `all ${shown}, ` : ""}by $ / ${unit}`;
     if (btn.textContent !== text) btn.textContent = text;
     btn.classList.toggle("hup-on", on);
     btn.title = on
       ? "Cheapest first among the products that are what you searched for. Click for HEB's own order."
-        + (imports?.capped ? ` Only the first ${MAX_PAGES} pages are included.` : "")
+        + (imports?.capped ? ` Only ${MAX_PAGES} pages are included.` : "")
       : "Click to put the cheapest products first.";
   }
 

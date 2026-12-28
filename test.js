@@ -1,6 +1,7 @@
 // Checks the unit-price math on real HEB titles that once came out wrong.
 // Run with: node test.js
 const fs = require("fs");
+const assert = require("node:assert/strict");
 
 // Load content.js's logic (everything above "--- start-up ---") with a tiny fake page.
 const src = fs.readFileSync(`${__dirname}/content.js`, "utf8");
@@ -11,7 +12,7 @@ const el = (text = "") => {
   e.classList = { contains: (c) => e.className.split(/\s+/).includes(c) };
   return e;
 };
-const { render, readInfo, order, collect } = new Function("document", `${body}\nreturn { render, readInfo, order, collect };`)({ createElement: () => el() });
+const { render, readInfo, order, collect, ranking } = new Function("document", `${body}\nreturn { render, readInfo, order, collect, ranking };`)({ createElement: () => el() });
 
 // HEB's category for a product, as its page data carries it.
 let nextId = 1;
@@ -109,7 +110,40 @@ const cases = [
 const deal = show("Large Eggs, 12 ct", "($0.40 / ct)", "2 for $4.80")[2];
 const regular = show("Large Eggs, 18 ct", "($0.25 / ct)", "$4.50")[2];
 const { best } = order(collect({ children: [regular, deal] }), "eggs");
-require("node:assert/strict").equal([...best.keys()][0]?.card, deal);
+assert.equal([...best.keys()][0]?.card, deal);
+const grid = { children: [regular, deal] };
+const ranked = ranking(collect(grid), "eggs");
+assert.equal(ranking(collect(grid), "eggs"), ranked);
+regular.dataset.hupItem = "0.15";
+assert.equal(ranking(collect(grid), "eggs").sorted[0].card, regular);
+
+async function checkPages() {
+  for (const failure of ["offline", "server", "empty", "permanent"]) {
+    let tries = 0;
+    const fetch = async () => {
+      if (++tries === 1 || failure === "permanent") {
+        if (failure === "offline") throw new Error();
+        return { ok: failure === "empty", text: async () => "" };
+      }
+      return { ok: true, text: async () => "carton" };
+    };
+    const button = { classList: { toggle() {} } };
+    const doc = { querySelector: () => ({ parentElement: { querySelector: () => button } }) };
+    const run = new Function("document", "fetch", "requestAnimationFrame", `${body}
+      readInfo = () => {};
+      const DOMParser = class { parseFromString(text) {
+        return {querySelectorAll: () => text ? [{querySelector: () => null}] : []};
+      }};
+      adoptCard = card => card;
+      return async job => { imports = job; await loadPages(job); sortButton("egg", 2); };
+    `)(doc, fetch, () => {});
+    const job = { base: new URL("https://example.test"), total: 2, loaded: 1, missing: [], cards: [] };
+    await run(job);
+    assert.equal(tries, 2);
+    assert.equal(job.loaded, failure === "permanent" ? 1 : 2);
+    assert.match(button.textContent, failure === "permanent" ? /Missing page 2/ : /all 2/);
+  }
+}
 
 let failed = 0;
 for (const [title, unit, price, measure, item, soldBy, cat] of cases) {
@@ -120,4 +154,5 @@ for (const [title, unit, price, measure, item, soldBy, cat] of cases) {
   }
 }
 console.log(failed ? `${failed} of ${cases.length} failed` : `All ${cases.length} passed`);
-process.exit(failed ? 1 : 0);
+if (failed) process.exitCode = 1;
+checkPages().catch((error) => { console.error(error); process.exitCode = 1; });

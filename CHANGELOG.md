@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.7
+
+The green tag waits for every page. The extension retries a missing page once
+and shows which pages it couldn't load. It reuses the order of unchanged products.
+
 ## 1.2.6
 
 The best deal tag now accounts for offers like two cartons for $4.80, even if the store
