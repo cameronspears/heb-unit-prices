@@ -23,7 +23,8 @@ It isn't in the Chrome Web Store, so you add it by hand. It takes a minute.
   "$0.14 / pack" becomes `($0.0085 / fl oz)`.
 - `($0.29 / item) · no weight listed`: HEB gives only a count for this
   product (common for dog treats), so it can't be priced by weight.
-- Deals like "2 for $1.00" count as $0.50 each, so they aren't priced double.
+- For a deal like "2 for $4.80" or "2/$4.80" on 12-count cartons, the extension compares
+  $2.40 per carton, or $0.20 per egg. It sorts before rounding the price for display.
 - Toilet paper and paper towels show both: `(≈$0.023 / sq ft · $0.75 / roll)`.
 - HEB's own unit price is sometimes plainly wrong ("$2.16 / oz" on a $12.99 pound
   of beef). When it's well above what the package price and size work out to,
@@ -67,7 +68,7 @@ to HEB's cart; open the item to add it.
 
 ## Checking the math
 
-`node test.js` runs real HEB titles that once came out wrong through the price math.
+Run `node test.js` to check [unit prices and the best deal tag](test.js).
 
 ## License
 

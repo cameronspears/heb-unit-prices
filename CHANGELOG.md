@@ -1,0 +1,7 @@
+# Changelog
+
+## 1.2.6
+
+The best deal tag now accounts for offers like two cartons for $4.80, even if the store
+shows a unit price for the full deal. A price of $16.97 for 2 lb now rounds to $8.49 per lb.
+See the [price checks](test.js).

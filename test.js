@@ -11,7 +11,7 @@ const el = (text = "") => {
   e.classList = { contains: (c) => e.className.split(/\s+/).includes(c) };
   return e;
 };
-const { render, readInfo } = new Function("document", `${body}\nreturn { render, readInfo };`)({ createElement: () => el() });
+const { render, readInfo, order, collect } = new Function("document", `${body}\nreturn { render, readInfo, order, collect };`)({ createElement: () => el() });
 
 // HEB's category for a product, as its page data carries it.
 let nextId = 1;
@@ -33,10 +33,11 @@ function show(title, unit, price, soldBy = "each", cat = "") {
     '[data-component="product-price-sale-price"]': el(price),
     '[data-component="product-price-list-price-unit"]': soldBy ? el(soldBy) : null,
   };
-  render({ dataset: {}, querySelector: (s) => parts[s] || null });
+  const card = { dataset: {}, querySelector: (s) => parts[s] || null };
+  render(card);
   const anchor = parts['[data-component="product-price-price-per-unit"]'] || parts['[data-component="product-price-price"]'];
   const out = anchor.nextElementSibling;
-  return [out?.dataset.measureText || "", out?.dataset.itemText || ""];
+  return [out?.dataset.measureText || "", out?.dataset.itemText || "", card];
 }
 
 // [title, HEB's unit price, price, expected measure, expected per-item ("" = none)]
@@ -67,7 +68,7 @@ const cases = [
   // Per-item sizes: "1/3 lb Patties, 4 ct" is 4/3 lb.
   ["H-E-B Ground Beef Sirloin 1/3 lb Burger Patties, 90% Lean, 4 ct", "", "$10.99", "($8.24 / lb)", "($2.75 / item)"],
   ["Hill Country Fare Purified Drinking Water 40 pk Bottles - Texas-Size Pack, 16.9 oz", "($0.14 / pack)", "$5.47", "($0.0081 / fl oz)", "($0.14 / item)"],
-  ["Great Catch Frozen Peeled Deveined Tail-Off Large Raw Shrimp, 41 - 50 ct/lb, 2 lbs", "($0.53 / oz)", "$16.97", "($8.48 / lb)", ""],
+  ["Great Catch Frozen Peeled Deveined Tail-Off Large Raw Shrimp, 41 - 50 ct/lb, 2 lbs", "($0.53 / oz)", "$16.97", "($8.49 / lb)", ""],
   // Mixed numbers: "1 1/2 lb" is one and a half pounds.
   ["H-E-B Long Grain White Rice, 1 1/2 lb", "", "$3.00", "($2.00 / lb)", ""],
   ["H-E-B Whole Milk, 1 1/2 gal", "($0.02 / oz)", "$3.84", "($0.020 / fl oz)", ""],
@@ -84,6 +85,13 @@ const cases = [
   ["Fresh Large Hass Avocado, Each", "", "$0.97", "(≈$1.76 / lb)", "($0.97 / item)"],
   ["SunRidge Farms Banana Chips Sweetened Natural, lb", "($0.25 / oz)", "$3.98", "($3.98 / lb)", "", "lb"],
   ["Charmin Ultra Soft Toilet Paper 2-ply Bath Tissue, 12 Mega Rolls", "($0.06 / sq ft)", "$14.97", "($0.06 / sq ft · $1.25 / roll)", "($1.25 / roll)"],
+  // HEB sometimes prices an item from the full deal, sometimes from one pack.
+  ["Large Eggs, 12 ct", "($0.40 / ct)", "2 for $4.80", "", "($0.20 / item)"],
+  ["Large Eggs, 12 ct", "($0.20 / ct)", "2 for $4.80", "", "($0.20 / item)"],
+  ["Water 6 pk Bottles, 16.9 oz", "($1.00 / ct)", "2 for $6.00", "($0.030 / fl oz)", "($0.50 / item)"],
+  ["Laundry Detergent, 60 loads", "($0.30 / load)", "2 for $18", "", "($0.15 / load)"],
+  ["Snack Bars, 10 ct", "($0.50 / ct)", "2/$5.00", "", "($0.25 / bar)"],
+  ["Pasta, 1 lb", "", "2/$5", "($2.50 / lb)", ""],
   // Drinks the title doesn't name: HEB's category says so.
   ["Shiner Home For The Holidays Variety Pack 12 pk Bottles, 12 oz", "", "$20.57", "($0.14 / fl oz)", "($1.71 / item)", "each", "Beverages/Beer & wine/Beer"],
   ["Kool-Aid Jammers Variety Pack 30 pk Pouches, 6 oz", "($0.28 / ct)", "$8.47", "($0.047 / fl oz)", "($0.28 / item)", "each", "Beverages/Juice"],
@@ -97,6 +105,11 @@ const cases = [
   ["Tiesta Tea Immunity Maui Mango Tea, 2.2 oz", "($2.67 / oz)", "$5.88", "($42.76 / lb)", "", "each", "Beverages/Tea/Loose leaf tea"],
   ["Dole Mandarin Oranges in 100% Fruit Juice, 23.5 oz", "($0.21 / oz)", "$4.82", "($3.28 / lb)", ""],
 ];
+
+const deal = show("Large Eggs, 12 ct", "($0.40 / ct)", "2 for $4.80")[2];
+const regular = show("Large Eggs, 18 ct", "($0.25 / ct)", "$4.50")[2];
+const { best } = order(collect({ children: [regular, deal] }), "eggs");
+require("node:assert/strict").equal([...best.keys()][0]?.card, deal);
 
 let failed = 0;
 for (const [title, unit, price, measure, item, soldBy, cat] of cases) {

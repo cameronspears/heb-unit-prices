@@ -167,7 +167,12 @@
     return [one, ...(k > 1 ? [{ ...s, n: k, base: s.base * k }] : [])];
   });
 
-  const money = (v) => `$${v.toFixed(v < 0.01 ? 4 : v < 0.1 ? 3 : 2)}`;
+  function money(v) {
+    // A half cent can land just below the midpoint after division ($16.97 ÷ 2).
+    // Correct for floating-point error only at display time. Sort on the original price.
+    const price = v * (1 + 2 * Number.EPSILON);
+    return `$${price.toFixed(price < 0.01 ? 4 : price < 0.1 ? 3 : 2)}`;
+  }
 
   // Works out what one card costs per weight/volume/area and per item, and
   // writes the result on the card for rank() to sort by.
@@ -188,9 +193,10 @@
     card.dataset.hupKey = key;
 
     // "2 for $1.05" is a price for two, so one costs $0.525.
-    const deal = saleText.match(/(\d+)\s*for\s*\$([\d,]+\.\d{2})/i);
-    const bundle = deal ? parseInt(deal[1], 10) : 1;
-    const sale = parseFloat((deal?.[2] || (saleText.match(/\$([\d,]+\.\d{2})/) || [])[1])?.replace(/,/g, "")) / bundle;
+    const deal = saleText.match(/(?<![\d.])([1-9]\d*)\s*(?:for|\/)\s*\$([\d,]+(?:\.\d{2})?)(?![\d.])/i);
+    const bundle = deal ? Number(deal[1]) : 1;
+    const price = deal?.[2] ?? saleText.match(/\$([\d,]+(?:\.\d{2})?)(?![\d.])/)?.[1];
+    const sale = Number(price?.replace(/,/g, "")) / bundle;
     const m = raw.match(/^\(\$([\d,]+(?:\.\d+)?)\s*\/\s*([a-z .]+)\)$/i);
     const shown = m ? parseFloat(m[1].replace(/,/g, "")) : NaN;
     const shownUnit = m ? m[2] : "";
@@ -203,11 +209,13 @@
     // A unit HEB gives that can't be used ("$0.01 / in" on foil) counts as none.
     const usable = m && (classify(shownUnit) || COUNT_UNIT_RE.test(norm(shownUnit)));
 
+    const prices = { sale, shown, shownUnit, bundle };
+    const item = itemPrice(prices, title);
+
     // Produce sold one at a time can show HEB's "($0.72 / item)", which has
     // no weight, so it still gets the typical-weight estimate.
-    const measure = (m && fromHeb(shown, shownUnit, sale, soldBy, title, liquid, bundle))
+    const measure = (m && fromHeb(prices, soldBy, title, liquid, item?.n))
       || (sale && (!usable || SINGLE_PRODUCE_RE.test(title)) ? fromTitle(sale, soldBy, title, liquid) : null);
-    const item = itemPrice(sale, shown, shownUnit, title);
     if (!measure && !item) { clear(card, unitEl, prev); return; }
 
     const heb = (raw ? `HEB showed ${raw.slice(1, -1)}` : "HEB showed no unit price")
@@ -263,7 +271,7 @@
   // package price and size, but only when it agrees with HEB's rounded one.
   // On "2 for $1.05" deals HEB sometimes works its figure out from the price
   // of both, so that is checked too.
-  function fromHeb(shown, shownUnit, sale, soldBy, title, liquid, bundle) {
+  function fromHeb({ shown, shownUnit, sale, bundle }, soldBy, title, liquid, count) {
     const u = norm(shownUnit);
     // When HEB says "fl oz", the title's "oz" means fluid ounces too.
     const ozIsVolume = (u === "oz" && liquid) || u === "fl oz";
@@ -296,7 +304,7 @@
     }
     // A price per load compares detergents by the load, not by weight.
     if (COUNT_UNIT_RE.test(u) && u !== "load" && sale) {
-      const pack = multipack(sale, shown, title, liquid);
+      const pack = multipack(sale, count, title, liquid);
       if (pack) return { kind: pack.kind, perBase: pack.perBase, exact: true, how: `worked out as ${pack.how}` };
     }
     return null;
@@ -325,28 +333,27 @@
   // Price per item: HEB's own per-count price, the package price ÷ the count
   // in the title ("Greenies … 130 ct" at $41.96 is $0.32 a treat), or the price
   // itself for things sold one at a time ("…, Each").
-  function itemPrice(sale, shown, shownUnit, title) {
+  function itemPrice({ sale, shown, shownUnit, bundle }, title) {
     const ns = counts(title).filter((k) => k.n >= 2);
-    const noun = (k) => nounFor(k, title);
-    if (shownUnit && COUNT_UNIT_RE.test(norm(shownUnit))) {
-      const k = sale && ns.find((c) => Math.abs(sale / c.n - shown) <= 0.0051);
-      return k ? { per: sale / k.n, noun: noun(k), how: `$${sale.toFixed(2)} ÷ ${k.n}` }
-        : { per: shown, noun: ns[0] ? noun(ns[0]) : NOUNS[norm(shownUnit)] || "item", how: "" };
-    }
+    const byCount = COUNT_UNIT_RE.test(norm(shownUnit));
+    // HEB can divide either the single price or the full deal by the pack count.
+    // Keep that count so the price per ounce uses the same number of items.
+    const k = byCount ? ns.find(({ n }) => Math.abs(sale / n - shown) <= 0.0051
+      || (bundle > 1 && Math.abs(sale * bundle / n - shown) <= 0.0051)) : ns[0];
+    if (sale && k) return { n: k.n, per: sale / k.n, noun: nounFor(k, title), how: `${money(sale)} ÷ ${k.n}` };
+    if (byCount) return { per: shown, noun: ns[0] ? nounFor(ns[0], title) : NOUNS[norm(shownUnit)] || "item", how: "" };
     if (!sale) return null;
-    if (ns.length) return { per: sale / ns[0].n, noun: noun(ns[0]), how: `$${sale.toFixed(2)} ÷ ${ns[0].n}` };
     if (/,\s*each$/i.test(title)) return { per: sale, noun: "item", how: "" };
     return null;
   }
 
   // HEB prices some products per item ("$0.14 / pack", "$0.45 / ct") even when
   // the title gives a size. Returns a price per base unit, or null when unclear.
-  function multipack(sale, shown, title, liquid) {
+  function multipack(sale, n, title, liquid) {
     const size = itemSizes(title, liquid)[0];
     if (!size) return null;
     // "40 pk Bottles, 16.9 oz": a count matching HEB's per-item price, on a
     // title whose size is one item's, means the package holds n of them.
-    const n = counts(title).find((k) => k.n >= 1 && Math.abs(sale / k.n - shown) <= 0.0051)?.n;
     if (n && packOf(title, size) > 1) {
       return { kind: size.kind, perBase: sale / (n * size.base), how: `$${sale.toFixed(2)} ÷ (${n} × ${size.label})` };
     }
