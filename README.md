@@ -61,8 +61,9 @@ Search results are sorted cheapest first automatically. There's nothing to pick:
 - The cheapest match gets a green "Best deal" tag. The red button next to the result
   count turns sorting off (HEB's own order) or back on, and that choice is remembered.
 
-The extension compares up to 20 pages, about 1,200 products. If a page fails to load,
-it tries once more and tells you which pages are missing. Reload to try again.
+The extension compares up to 20 pages, about 1,200 products. If a page fails to load
+or repeats only products you’ve already seen, it tries once more. If that fails,
+you’ll see which pages are missing. Reload to try again.
 The green tag marks the lowest comparable price only after every page loads.
 For longer searches, the extension sorts the 20 pages it loaded and leaves the tag off. Products from
 other pages show **View item** instead of **Add to cart**, since they aren't connected

@@ -118,30 +118,38 @@ regular.dataset.hupItem = "0.15";
 assert.equal(ranking(collect(grid), "eggs").sorted[0].card, regular);
 
 async function checkPages() {
-  for (const failure of ["offline", "server", "empty", "permanent"]) {
+  for (const failure of ["offline", "server", "empty", "permanent", "repeat", "stuck", "overlap"]) {
     let tries = 0;
     const fetch = async () => {
-      if (++tries === 1 || failure === "permanent") {
+      tries++;
+      if (failure === "overlap") return { ok: true, text: async () => "1,2" };
+      if (failure === "stuck" || (failure === "repeat" && tries === 1))
+        return { ok: true, text: async () => "1" };
+      if (tries === 1 || failure === "permanent") {
         if (failure === "offline") throw new Error();
         return { ok: failure === "empty", text: async () => "" };
       }
-      return { ok: true, text: async () => "carton" };
+      return { ok: true, text: async () => "2" };
     };
     const button = { classList: { toggle() {} } };
     const doc = { querySelector: () => ({ parentElement: { querySelector: () => button } }) };
     const run = new Function("document", "fetch", "requestAnimationFrame", `${body}
       readInfo = () => {};
       const DOMParser = class { parseFromString(text) {
-        return {querySelectorAll: () => text ? [{querySelector: () => null}] : []};
+        return {querySelectorAll: () => text ? text.split(",").map(id => ({
+          querySelector: () => ({ getAttribute: () => "/product-detail/eggs/" + id + "?promo=1" })
+        })) : []};
       }};
       adoptCard = card => card;
       return async job => { imports = job; await loadPages(job); sortButton("egg", 2); };
     `)(doc, fetch, () => {});
-    const job = { base: new URL("https://example.test"), total: 2, loaded: 1, missing: [], cards: [] };
+    const job = { base: new URL("https://example.test"), total: 2, loaded: 1, missing: [], cards: [], seen: new Set(["1"]) };
     await run(job);
-    assert.equal(tries, 2);
-    assert.equal(job.loaded, failure === "permanent" ? 1 : 2);
-    assert.match(button.textContent, failure === "permanent" ? /Missing page 2/ : /all 2/);
+    const incomplete = failure === "permanent" || failure === "stuck";
+    assert.equal(tries, failure === "overlap" ? 1 : 2);
+    assert.equal(job.cards.length, incomplete ? 0 : 1);
+    assert.equal(job.loaded, incomplete ? 1 : 2);
+    assert.match(button.textContent, incomplete ? /Missing page 2/ : /all 2/);
   }
 }
 

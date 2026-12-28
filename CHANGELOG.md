@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.8
+
+If a page has no new products, the extension retries it once.
+If it still finds none, it leaves the green tag off.
+
 ## 1.2.7
 
 The green tag waits for every page. The extension retries a missing page once

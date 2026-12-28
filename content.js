@@ -388,6 +388,8 @@
 
   const productHref = (card) => card.querySelector('a[href*="/product-detail/"]')?.getAttribute("href");
   const productId = (card) => productHref(card)?.match(/\/(\d+)(?:[/?#]|$)/)?.[1];
+  // A promoted link can use a different slug or tracking code for the same product.
+  const productKey = (card) => productId(card) || productHref(card)?.split(/[?#]/, 1)[0];
 
   // "Cucumbers" and "cucumber" are the same word; "egg" is not "eggplant".
   const words = (text) => text.toLowerCase().split(/[^a-z0-9]+/)
@@ -631,7 +633,7 @@
       imports = {
         key, base: new URL(location.href), total: Math.min(pages, MAX_PAGES), loaded: 1,
         capped: pages > MAX_PAGES, cards: [], missing: [],
-        seen: new Set([...grid.children].map(productHref).filter(Boolean)),
+        seen: new Set([...grid.children].map(productKey).filter(Boolean)),
       };
       loadPages(imports);
     }
@@ -653,13 +655,15 @@
           const doc = await fetchPage(url);
           if (imports !== job) return;
           const cards = doc.querySelectorAll(`${GRID_SEL} > ${PRODUCT_SEL}`);
-          if (!cards.length) throw new Error("No products");
+          const before = job.cards.length;
           for (const card of cards) {
-            const href = productHref(card);
-            if (href && job.seen.has(href)) continue;
-            if (href) job.seen.add(href);
+            const id = productKey(card);
+            if (!id || job.seen.has(id)) continue;
             job.cards.push(adoptCard(card));
+            job.seen.add(id);
           }
+          // A successful response can still be an empty page or a copy of an earlier one.
+          if (job.cards.length === before) throw new Error("No new products");
           job.loaded++;
         } catch {
           if (imports !== job) return;
